@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -27,11 +27,14 @@
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
 	<string>读取心率变异性、静息心率和睡眠记录，供你观察身体恢复变化；这些数据与主观精力和心情分开展示。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>MyEnergy 仅在你授权后读取心率变异性、静息心率与睡眠记录用于恢复参考，不会向 Apple 健康写入或修改任何数据。</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
