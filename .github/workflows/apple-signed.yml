@@ -1,0 +1,295 @@
+name: Apple Signed Builds
+
+# Signed iOS / watchOS / macOS artifacts using an App Store Connect API key.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   APPSTORE_CONNECT_API_KEY_ID      e.g. ABCDE12345
+#   APPSTORE_CONNECT_API_ISSUER_ID   e.g. 5f6c...-....
+#   APPSTORE_CONNECT_API_KEY_P8      full contents of AuthKey_ABCDE12345.p8
+#
+# The API key (Admin / App Manager role) lets xcodebuild create and use
+# distribution certificates and device-free App Store / Developer ID profiles.
+# No device registration is needed for these distribution builds.
+#
+# Why the unsigned-archive + entitlement step?
+#   The project's Release config pins CODE_SIGN_IDENTITY to the development
+#   identity, and a normal `xcodebuild archive` would request a development
+#   profile that requires registered devices. We archive with signing disabled
+#   (so no device is needed), then re-seal the bundles with an ad-hoc signature
+#   that carries the project .entitlements. exportArchive then performs the real
+#   distribution (cloud/remote) signing and registers the capabilities
+#   (HealthKit / Sign in with Apple / sandbox) on the App ID and profile.
+#   This mirrors the validated local flow in scripts/finalize-v2.sh.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: "Runner label. Keep 'xcode-27' for this repo's self-hosted runner; use 'macos-26' for GitHub-hosted."
+        required: true
+        default: xcode-27
+      notarize_macos:
+        description: "Notarize and staple the macOS Developer ID app (uses the same API key)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TEAM_ID: PGTT622RB4
+  PREFERRED_XCODE_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  ios-watch:
+    name: Signed iOS + embedded watchOS
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "$PREFERRED_XCODE_DIR" ]; then
+            echo "DEVELOPER_DIR=$PREFERRED_XCODE_DIR" >> "$GITHUB_ENV"
+          else
+            X="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
+            [ -n "$X" ] || { echo "No Xcode found"; exit 1; }
+            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+
+      - name: Install App Store Connect API key
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+          ASC_P8: ${{ secrets.APPSTORE_CONNECT_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          : "${ASC_KEY_ID:?missing APPSTORE_CONNECT_API_KEY_ID}"
+          : "${ASC_ISSUER_ID:?missing APPSTORE_CONNECT_API_ISSUER_ID}"
+          : "${ASC_P8:?missing APPSTORE_CONNECT_API_KEY_P8}"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s\n' "$ASC_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "Installed ASC key $ASC_KEY_ID"
+
+      - name: Archive (signing disabled, device-free)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build/ios
+          xcodebuild -project MyEnergy.xcodeproj -scheme MyEnergyiOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/ios/MyEnergyiOS.xcarchive -derivedDataPath build/ios/DerivedData \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Inject entitlements via ad-hoc seal (watch first, then iOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/ios/MyEnergyiOS.xcarchive/Products/Applications/MyEnergy.app"
+          test -d "$APP"
+          codesign --force -s - --entitlements Configuration/Watch.entitlements \
+            "$APP/Watch/MyEnergyWatch.app"
+          codesign --force -s - --entitlements Configuration/iOS.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q healthkit
+          codesign -d --entitlements - "$APP/Watch/MyEnergyWatch.app" 2>/dev/null | grep -q healthkit
+          echo "Entitlements embedded"
+
+      - name: Export App Store IPA (retry on Apple timeouts)
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+        run: |
+          set -uo pipefail
+          KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          rm -rf build/ios/export
+          ok=0
+          for attempt in 1 2 3 4; do
+            echo "Export attempt $attempt"
+            if xcodebuild -exportArchive \
+                -archivePath build/ios/MyEnergyiOS.xcarchive \
+                -exportOptionsPlist Configuration/ExportOptions-AppStore.plist \
+                -exportPath build/ios/export -allowProvisioningUpdates \
+                -authenticationKeyPath "$KEY" \
+                -authenticationKeyID "$ASC_KEY_ID" \
+                -authenticationKeyIssuerID "$ASC_ISSUER_ID" > build/ios/export-$attempt.log 2>&1; then
+              if [ -f build/ios/export/MyEnergy.ipa ]; then ok=1; break; fi
+            fi
+            tail -n 20 "build/ios/export-$attempt.log" || true
+            sleep 15
+          done
+          [ "$ok" -eq 1 ] || { echo "Export failed after retries"; exit 1; }
+
+      - name: Package iOS IPA and standalone watch app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp build/ios/export/MyEnergy.ipa artifacts/MyEnergy-iOS.ipa
+          rm -rf build/ios/unzip && mkdir -p build/ios/unzip
+          unzip -q artifacts/MyEnergy-iOS.ipa -d build/ios/unzip
+          WAPP="build/ios/unzip/Payload/MyEnergy.app/Watch/MyEnergyWatch.app"
+          test -d "$WAPP"
+          ditto -c -k --keepParent "$WAPP" artifacts/MyEnergy-watchOS.zip
+
+      - name: Verify signatures and entitlements
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build/verify && mkdir -p build/verify
+          unzip -q artifacts/MyEnergy-iOS.ipa -d build/verify
+          IA="build/verify/Payload/MyEnergy.app"
+          codesign --verify --strict "$IA"
+          codesign --verify --strict "$IA/Watch/MyEnergyWatch.app"
+          codesign -dvv "$IA" 2>&1 | grep -q "Apple Distribution"
+          codesign -d --entitlements - "$IA" 2>/dev/null | grep -q healthkit
+          codesign -d --entitlements - "$IA" 2>/dev/null | grep -q applesignin
+          codesign -d --entitlements - "$IA/Watch/MyEnergyWatch.app" 2>/dev/null | grep -q healthkit
+          echo "iOS + watch signatures and capabilities verified"
+
+      - name: Upload signed iOS artifacts
+        uses: actions/upload-artifact@cf430e30ddbb5b08abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MyEnergy-iOS-watch
+          path: |
+            artifacts/MyEnergy-iOS.ipa
+            artifacts/MyEnergy-watchOS.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    name: Signed macOS (Developer ID)
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "$PREFERRED_XCODE_DIR" ]; then
+            echo "DEVELOPER_DIR=$PREFERRED_XCODE_DIR" >> "$GITHUB_ENV"
+          else
+            X="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
+            [ -n "$X" ] || { echo "No Xcode found"; exit 1; }
+            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+
+      - name: Install App Store Connect API key
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+          ASC_P8: ${{ secrets.APPSTORE_CONNECT_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          : "${ASC_KEY_ID:?missing APPSTORE_CONNECT_API_KEY_ID}"
+          : "${ASC_ISSUER_ID:?missing APPSTORE_CONNECT_API_ISSUER_ID}"
+          : "${ASC_P8:?missing APPSTORE_CONNECT_API_KEY_P8}"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s\n' "$ASC_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archive universal macOS app (signing disabled)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build/mac
+          xcodebuild -project MyEnergy.xcodeproj -scheme MyEnergyMac \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -archivePath build/mac/MyEnergyMac.xcarchive -derivedDataPath build/mac/DerivedData \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
+            ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO archive
+
+      - name: Seal with Developer-ID-compatible entitlements
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/mac/MyEnergyMac.xcarchive/Products/Applications/MyEnergy.app"
+          test -d "$APP"
+          # The linker leaves an ad-hoc signature keyed by the product name; drop it
+          # so the bundle re-seal uses the real bundle identifier.
+          codesign --remove-signature "$APP/Contents/MacOS/MyEnergy" 2>/dev/null || true
+          # Sign in with Apple is NOT allowed in Developer ID profiles, so use the
+          # CI-specific entitlements file without com.apple.developer.applesignin.
+          codesign --force -s - --identifier dev.myenergy.mac \
+            --entitlements Configuration/Mac-DeveloperID.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q app-sandbox
+          echo "macOS entitlements embedded"
+
+      - name: Export Developer ID app (retry on Apple timeouts)
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+        run: |
+          set -uo pipefail
+          KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          rm -rf build/mac/export
+          ok=0
+          for attempt in 1 2 3 4; do
+            echo "Export attempt $attempt"
+            if xcodebuild -exportArchive \
+                -archivePath build/mac/MyEnergyMac.xcarchive \
+                -exportOptionsPlist Configuration/ExportOptions-DeveloperID.plist \
+                -exportPath build/mac/export -allowProvisioningUpdates \
+                -authenticationKeyPath "$KEY" \
+                -authenticationKeyID "$ASC_KEY_ID" \
+                -authenticationKeyIssuerID "$ASC_ISSUER_ID" > build/mac/export-$attempt.log 2>&1; then
+              if [ -d build/mac/export/MyEnergy.app ]; then ok=1; break; fi
+            fi
+            tail -n 20 "build/mac/export-$attempt.log" || true
+            sleep 15
+          done
+          [ "$ok" -eq 1 ] || { echo "Export failed after retries"; exit 1; }
+
+      - name: Notarize and staple (optional)
+        if: ${{ inputs.notarize_macos }}
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          APP="build/mac/export/MyEnergy.app"
+          KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          ditto -c -k --keepParent "$APP" build/mac/MyEnergy-notarize.zip
+          xcrun notarytool submit build/mac/MyEnergy-notarize.zip \
+            --key "$KEY" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+
+      - name: Package and verify macOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          codesign --verify --strict build/mac/export/MyEnergy.app
+          codesign -dvv build/mac/export/MyEnergy.app 2>&1 | grep -q "Developer ID Application"
+          lipo -archs build/mac/export/MyEnergy.app/Contents/MacOS/MyEnergy | grep -q arm64
+          lipo -archs build/mac/export/MyEnergy.app/Contents/MacOS/MyEnergy | grep -q x86_64
+          ditto -c -k --keepParent build/mac/export/MyEnergy.app artifacts/MyEnergy-macOS.zip
+          echo "macOS verified and packaged"
+
+      - name: Upload signed macOS artifact
+        uses: actions/upload-artifact@cf430e30ddbb5b08abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MyEnergy-macOS-signed
+          path: artifacts/MyEnergy-macOS.zip
+          if-no-files-found: error
+          retention-days: 30
