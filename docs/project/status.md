@@ -119,3 +119,42 @@ review 发现的 2 条 P2——namespace 发布真实错误的显示顺序、生
 | A1 打包脚本 | root | 仓库内 Xcode 工程、Xcode 27.2 SDK | 三个平台的 Release ZIP | 本机 Xcode 27.2 三包通过。已核对 macOS 双架构、iPhone 内嵌 Watch 和独立 Watch 包 |
 | A2 GitHub 工作流 | 工作流 agent | A1、GitHub 托管运行器 | 三个平台的构建任务和产物上传 | GitHub Actions 各次运行独立记录，产物保留 7 天 |
 | A3 构建说明 | 文档 agent | A1 与 A2 的入口、产物和签名约定 | README 和本记录已更新 | 命令、产物名称和保留期已对照脚本与工作流核对 |
+
+## 2026-11-20 本地 AI 增量续记
+
+用户新增本地 AI，要求优先 iPhone、其次 Mac，并选择首版每日复盘与习惯建议。范围、数据边界和分工见[执行设计](../design/local-ai-mvp.md)与[实施计划](../implementation/2026-11-20-local-ai-plan.md)。本增量仍在实施与验收，原里程碑和 Docker 交付记录保留，不能据此宣称真实四端、生产或 Watch 剩余交互已完成。
+
+Core、Platform 和 UI 已接入：按明确时区整理全日精力统计、最近三条自评、完整习惯完成汇总与主要手动睡眠估算，最多六项事实；备注、习惯原名、共享健康摘要和原始 HealthKit 样本不进入模型。结果仅保存在当前界面内存，显示真实设备与模型，取消、切空间和输入失效有明确处理。路由先 iPhone、再 Mac，同设备先系统模型；只有尚未开始的 unavailable 可自动回退，已开始后的错误与远端不确定状态不并发改派。
+
+系统模型在本机实际返回 deviceNotEligible。0.6B 在三次固定场景中仅一次通过严格结构／引用校验；改用固定 Qwen3-1.7B-4bit revision `3b1b1768f8f8cf8351c712464f906e86c2b8269e`，984,025,460 bytes 必需资产已下载、逐项校验并 ready。1.7B 的原始输出曾在 29、153 token 到达 EOS，仍未遵守 JSON，没有达到 512 token 上限。
+
+据此正在实现四段真实 AI 文本：概述依据全部事实；一条观察依据一条确切事实；一条建议的标题和详情依据同一条确切事实。应用构造结构、数量和指定事实关联；每段新 KV、复用权重，总输出上限 448 token。所有正文字段仍由模型生成，不做静默 JSON 修复、猜 ID 或自动重试，Core 严格校验保留。指定 factIDs 表示任务要求的依据，不能证明文本在语义上正确。
+
+当前已有 157 项 Swift 与 8 项 Node 回归通过；Native package 的 14 个测试函数、23 个用例及最新 manifest 检查通过；Mac、iOS Simulator 和 Watch 最近一轮构建通过。这些是当前阶段基线，四段文本方案后的真实质量、最终构建和 UI 验收仍在进行，由 root 将最终证据补入[本地 AI 验证记录](../verification/local-ai.md)并完成最终勾选。
+
+六项真实 TLS 1.2 PSK loopback 正负例已通过，使用临时回环端口和合成模型，没有 Bonjour 广播。该通道提供持钥认证和加密，不具备前向保密；iPhone 物理设备的资源／功耗、真实同账号连接、Bonjour 与局域网授权现场均未验证。会话有效与持有账号解密密钥仍是不同条件，匿名或缺 key 只能本机推理，现有 Node 同步服务不接收推理明文。
+
+## 2026-11-20 Watch 现场续记
+
+本轮已实际点击健康连接并进入无样本说明页面，页面表达尚无记录或可能未开放读取权限；没有把无样本记为零、拒绝或读取获准，也没有读到真实样本。此前点击前锁屏的记录属于较早时点，不再作为当前阻塞。
+
+此后 Device Hub 的画面和 AX 仍能读取，原生触控、scroll 和 drag 多次持续返回 `noWindowsAvailable`。本次触控验收因此暂停，没有据此认定 MyEnergy 崩溃；临时调整的 All Devices 与 Info 偏好已还原。手表睡眠详情、停止健康连接、主题预览和完整示例隔离仍待现场验收，已有编译、注入客户端和前台同步证据不替代这些交互。
+
+## 2026-11-20 本地 AI 开发交付收尾
+
+本增量的本地实现与验收已完成：157 Swift＋8 Node 基础回归、模型包 21 个测试函数（含参数化）通过，Mac／iOS Simulator／iOS 设备 SDK／Watch Simulator 构建均成功。Qwen3-1.7B 固定资产实际下载校验 ready；最终 basic／full-day／full-day 三个固定断网检查通过正文、EOS、结构及来源校验，人工核对未再推断未记录时段，生成约 0.93～1.27 秒，含加载约 3.18～3.41 秒。本机 M5 Pro 的 MLX 峰值约 1.38 GiB，不是手机测量或进程 RSS。
+
+Mac 最终应用已用独立示例实际生成和重新生成，显示 Mac／Qwen、时间及完整依据；重开页无旧结果，退出示例恢复本人空间。UI 取消尝试未赶上忙态，不计真实 GPU 中断通过；相应取消及清理有确定顺序回归与加密 loopback 证据。用户原有签名和 Run 设置保留，构建脚本不覆盖已有工程。
+
+五个 AI 工作包的本地交付项已在[计划](../implementation/2026-11-20-local-ai-plan.md)勾选，[验证记录](../verification/local-ai.md)逐项区分源码、构建、模型实跑、UI、未运行和外部条件。真实 iPhone 推理／功耗／最低系统、同账号设备现场互联／Bonjour／权限与 FoundationModels 实际生成仍未验收；Watch 其余现场交互保持原开放项。M2／M3／M4 的物理设备、真实身份和发布工作未据此关闭。
+
+## 2026-12-24 签名分发与 TestFlight 验证
+
+在 `codex/github-apple-builds` 分支把设备无关的签名分发跑通并完成一次真机 TestFlight 交付：
+
+- iOS／watch：Apple Distribution 签名的 1.0 (build 2) 经 App Store Connect 上传，`IMPORT-STATUS=VALID`、`BETA_INTERNAL_TESTING`，设备族 iPhone／iPad／Apple Watch，最低 iOS 17；已由账号持有人在 iPhone TestFlight 实际安装。build 1 曾被服务端校验拒绝（ITMS-90683 缺 `NSHealthUpdateUsageDescription`、ITMS-90474 iPad 多任务缺 `PortraitUpsideDown`），修复见 `Configuration/iOS-Info.plist` 与 `Configuration/Watch-Info.plist`；用途说明如实声明只读、不写入 HealthKit。
+- macOS：Developer ID Application 通用包已启用 hardened runtime、公证（submission `f42d0688…` Accepted）并 staple，`spctl` 评估为 `accepted / Notarized Developer ID`，可直接分发；Developer ID 描述文件不允许 Sign in with Apple，含 SiWA 的 Mac App Store 包另行导出（`MyEnergy-macOS-AppStore.pkg`），尚未上传 ASC。
+- 签名流程要点：归档以 `CODE_SIGNING_ALLOWED=NO` 产出，导出前用本地 Apple Development 证书按 watch 先、iOS 后的顺序注入 `.entitlements`，再由 `exportArchive` 云端重签；仓库内新增 `apple-signed.yml` 手动工作流与 ExportOptions plist，使用 ASC API key secrets，不含任何密钥。
+
+未完成与外部依赖：外部 TestFlight 测试需 Beta App Review；App Store 正式发布需完整审核；iOS／watch 真机 HealthKit 与 WatchConnectivity 交互仍需配对的 Apple Watch 现场验收；本机 Mac 未注册为开发设备，带 SiWA 的 Development 直装构建未做。
+
