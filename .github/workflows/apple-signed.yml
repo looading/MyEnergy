@@ -64,6 +64,15 @@ jobs:
           fi
           xcodebuild -version
 
+      - name: Ensure Metal Toolchain for MLX
+        run: |
+          set -euo pipefail
+          # mlx-swift compiles Metal kernels; Xcode 26+ ships the compiler as a
+          # downloadable component. No-op when the runner already has it.
+          if xcrun metal --version 2>&1 | grep -q "missing Metal Toolchain"; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+
       - name: Install App Store Connect API key
         shell: bash
         env:
@@ -189,6 +198,15 @@ jobs:
             echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
           fi
           xcodebuild -version
+
+      - name: Ensure Metal Toolchain for MLX
+        run: |
+          set -euo pipefail
+          # mlx-swift compiles Metal kernels; Xcode 26+ ships the compiler as a
+          # downloadable component. No-op when the runner already has it.
+          if xcrun metal --version 2>&1 | grep -q "missing Metal Toolchain"; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
 
       - name: Install App Store Connect API key
         shell: bash

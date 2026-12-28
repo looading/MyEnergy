@@ -14,7 +14,7 @@ jobs:
   package:
     name: Package ${{ matrix.platform }}
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +27,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Ensure Metal Toolchain for MLX
+        if: matrix.platform != 'watch'
+        run: |
+          set -euo pipefail
+          # mlx-swift compiles Metal kernels; Xcode 26+ ships the compiler as a
+          # downloadable component. No-op when the runner already has it.
+          if xcrun metal --version 2>&1 | grep -q "missing Metal Toolchain"; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
       - name: Build and package
         run: ./scripts/package-apple.sh "$PLATFORM" "$RUNNER_TEMP/apple-artifacts"
       - name: Upload artifact
