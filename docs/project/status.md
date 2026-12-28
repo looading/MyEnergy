@@ -158,3 +158,7 @@ Mac 最终应用已用独立示例实际生成和重新生成，显示 Mac／Qwe
 
 未完成与外部依赖：外部 TestFlight 测试需 Beta App Review；App Store 正式发布需完整审核；iOS／watch 真机 HealthKit 与 WatchConnectivity 交互仍需配对的 Apple Watch 现场验收；本机 Mac 未注册为开发设备，带 SiWA 的 Development 直装构建未做。
 
+## 2026-12-28 CI runner 容量与触发方式
+
+合并 `main` 的 LocalAI 依赖后，macOS 构建需要 Metal Toolchain 组件，已在工作流加入条件安装步骤，并修复 `tls_ciphersuite_t` 在 Xcode 27.2（UInt32）与 27.3（UInt16）SDK 间的类型不兼容；本机 Xcode 27.3 完整跑通 `scripts/package-apple.sh macos`。随后 `xcode-27` self-hosted runner 离线，GitHub 托管 `macos-26` 又出现 macOS arm64 容量不足（job 无法被 runner 分配），PR 检查持续失败。为解除合入阻塞，`apple-builds.yml` 暂时改为仅 `workflow_dispatch` 手动触发（可在输入中选择 `macos-26` 或 `xcode-27`），并同步更新 README；待 self-hosted runner 恢复或托管容量稳定后再恢复自动触发。
+

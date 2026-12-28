@@ -1,11 +1,16 @@
 name: Apple Builds
 
+# Manual only: the self-hosted xcode-27 runner was offline and GitHub-hosted
+# macOS arm64 runners hit capacity constraints. Trigger via
+# "Run workflow" once a runner label is available. Re-enable push/pull_request
+# triggers after runner capacity is stable.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      runner_label:
+        description: "Runner label (macos-26 GitHub-hosted; xcode-27 self-hosted)"
+        required: true
+        default: macos-26
 
 permissions:
   contents: read
@@ -13,10 +18,7 @@ permissions:
 jobs:
   package:
     name: Package ${{ matrix.platform }}
-    # GitHub-hosted macOS runners (free for this public repo) build all three
-    # Apple platforms. Override with the self-hosted 'xcode-27' label if that
-    # runner is available.
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 40
     strategy:
       fail-fast: false

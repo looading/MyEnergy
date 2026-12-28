@@ -150,7 +150,7 @@ MYENERGY_TEST_SYNC_URL=http://127.0.0.1:8787 ./scripts/test.sh
 
 ## GitHub Actions 构建产物
 
-推送到 `main` 时会触发 **Apple Builds**。以 `main` 为目标的拉取请求在创建或更新时也会触发。工作流使用 Xcode 27.2 分别构建三个平台的 Release 版本。合入 `main` 后，也可在 **Actions → Apple Builds → Run workflow** 中选中 `main` 手动构建。[工作流配置](.github/workflows/apple-builds.yml)
+**Apple Builds** 目前为手动触发：在 **Actions → Apple Builds → Run workflow** 中选择 runner（默认 GitHub 托管的 `macos-26`，公开仓库免费；也可填 self-hosted `xcode-27`）后运行。self-hosted runner 离线或 GitHub 托管 macOS arm64 容量不足时，自动触发会阻塞 PR 检查，因此暂时移除了 push／pull_request 触发，待 runner 容量稳定后恢复。工作流会在缺少 Metal Toolchain 时自动安装，并分别构建三个平台的 Release 版本。[工作流配置](.github/workflows/apple-builds.yml)
 
 构建完成后，在对应运行记录的 **Artifacts** 中下载。下表中的应用压缩包可直接下载，保留 7 天。
 
