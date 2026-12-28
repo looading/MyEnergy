@@ -333,8 +333,10 @@ private func aiTLSParameters(_ identity: LocalAIIdentity) -> NWParameters {
   let label = labelBytes.withUnsafeBytes { DispatchData(bytes: $0) }
   sec_protocol_options_add_pre_shared_key(options.securityProtocolOptions, key as __DispatchData, label as __DispatchData)
   // Apple TN3213：NWConnection 的 external PSK 不支持 TLS 1.3；采用官方 P2P 示例套件。
+  // TLS_PSK_WITH_AES_128_GCM_SHA256 = 0x00A8。直接用整数字面量让 rawValue 宽度
+  // 跟随 tls_ciphersuite_t（Xcode 27.2 SDK 为 UInt32，27.3 起为 UInt16），避免类型不兼容。
   sec_protocol_options_append_tls_ciphersuite(options.securityProtocolOptions,
-    tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!)
+    tls_ciphersuite_t(rawValue: 0x00A8)!)
   sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions, .TLSv12)
   sec_protocol_options_set_max_tls_protocol_version(options.securityProtocolOptions, .TLSv12)
   let parameters = NWParameters(tls: options, tcp: NWProtocolTCP.Options())
