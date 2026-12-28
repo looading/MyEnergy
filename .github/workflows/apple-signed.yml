@@ -25,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       runner_label:
-        description: "Runner label. Keep 'xcode-27' for this repo's self-hosted runner; use 'macos-26' for GitHub-hosted."
+        description: "Runner label. Use 'macos-26' for GitHub-hosted (default); set 'xcode-27' for the self-hosted runner."
         required: true
-        default: xcode-27
+        default: macos-26
       notarize_macos:
         description: "Notarize and staple the macOS Developer ID app (uses the same API key)."
         type: boolean

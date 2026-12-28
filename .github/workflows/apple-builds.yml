@@ -13,20 +13,35 @@ permissions:
 jobs:
   package:
     name: Package ${{ matrix.platform }}
-    runs-on: xcode-27
+    # GitHub-hosted macOS runners (free for this public repo) build all three
+    # Apple platforms. Override with the self-hosted 'xcode-27' label if that
+    # runner is available.
+    runs-on: macos-26
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         platform: [macos, iphone, watch]
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       PLATFORM: ${{ matrix.platform }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            X=/Applications/Xcode_27.2.app
+          else
+            X="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
+          fi
+          if [ -n "${X:-}" ]; then
+            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
       - name: Ensure Metal Toolchain for MLX
         if: matrix.platform != 'watch'
         run: |
