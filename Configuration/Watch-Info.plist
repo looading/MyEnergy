@@ -19,9 +19,11 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>在你同意后读取身体数据作为恢复参考，不推断心情。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>MyEnergy 仅在你授权后读取心率、心率变异性与睡眠数据作为恢复参考，不会向 Apple 健康写入或修改任何数据。</string>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>

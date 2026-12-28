@@ -110,6 +110,16 @@ review 发现的 2 条 P2——namespace 发布真实错误的显示顺序、生
 | D2 启停与配置说明 | 文档 agent | D1 的端口、数据卷和认证约定 | README 与环境变量示例，已交付 | 默认命令实跑，示例配置可解析；远程 HTTPS 需要目标环境 |
 | D3 集成验收 | root、独立复核 agent | D1、D2、本机 Docker | 聚焦回归、独立复核及验收记录，已完成 | 8 项服务测试通过；真实 Apple 身份依赖开发者团队和 App ID 配置，备份恢复依赖目标环境 |
 
+## 三平台 GitHub Actions 打包
+
+2026-11-20 补充 M4 的构建流程。GitHub Actions 用 Xcode 27.2 分别构建 macOS、iPhone／iPad、Apple Watch 的 Release 应用，并上传 ZIP。macOS 构建覆盖 arm64 和 x86_64，iPhone／iPad 构建内嵌配对的 Watch 应用。流程无需 Apple Team 或签名密钥。真机签名、安装和 macOS 分发公证仍按 M4 验收。[构建与下载说明](../../README.md#github-actions-构建产物)
+
+| 工作包 | 负责人 | 输入与依赖 | 产出与实际状态 | 验证与余项 |
+| --- | --- | --- | --- | --- |
+| A1 打包脚本 | root | 仓库内 Xcode 工程、Xcode 27.2 SDK | 三个平台的 Release ZIP | 本机 Xcode 27.2 三包通过。已核对 macOS 双架构、iPhone 内嵌 Watch 和独立 Watch 包 |
+| A2 GitHub 工作流 | 工作流 agent | A1、GitHub 托管运行器 | 三个平台的构建任务和产物上传 | GitHub Actions 各次运行独立记录，产物保留 7 天 |
+| A3 构建说明 | 文档 agent | A1 与 A2 的入口、产物和签名约定 | README 和本记录已更新 | 命令、产物名称和保留期已对照脚本与工作流核对 |
+
 ## 2026-11-20 本地 AI 增量续记
 
 用户新增本地 AI，要求优先 iPhone、其次 Mac，并选择首版每日复盘与习惯建议。范围、数据边界和分工见[执行设计](../design/local-ai-mvp.md)与[实施计划](../implementation/2026-11-20-local-ai-plan.md)。本增量仍在实施与验收，原里程碑和 Docker 交付记录保留，不能据此宣称真实四端、生产或 Watch 剩余交互已完成。
@@ -137,3 +147,18 @@ Core、Platform 和 UI 已接入：按明确时区整理全日精力统计、最
 Mac 最终应用已用独立示例实际生成和重新生成，显示 Mac／Qwen、时间及完整依据；重开页无旧结果，退出示例恢复本人空间。UI 取消尝试未赶上忙态，不计真实 GPU 中断通过；相应取消及清理有确定顺序回归与加密 loopback 证据。用户原有签名和 Run 设置保留，构建脚本不覆盖已有工程。
 
 五个 AI 工作包的本地交付项已在[计划](../implementation/2026-11-20-local-ai-plan.md)勾选，[验证记录](../verification/local-ai.md)逐项区分源码、构建、模型实跑、UI、未运行和外部条件。真实 iPhone 推理／功耗／最低系统、同账号设备现场互联／Bonjour／权限与 FoundationModels 实际生成仍未验收；Watch 其余现场交互保持原开放项。M2／M3／M4 的物理设备、真实身份和发布工作未据此关闭。
+
+## 2026-12-24 签名分发与 TestFlight 验证
+
+在 `codex/github-apple-builds` 分支把设备无关的签名分发跑通并完成一次真机 TestFlight 交付：
+
+- iOS／watch：Apple Distribution 签名的 1.0 (build 2) 经 App Store Connect 上传，`IMPORT-STATUS=VALID`、`BETA_INTERNAL_TESTING`，设备族 iPhone／iPad／Apple Watch，最低 iOS 17；已由账号持有人在 iPhone TestFlight 实际安装。build 1 曾被服务端校验拒绝（ITMS-90683 缺 `NSHealthUpdateUsageDescription`、ITMS-90474 iPad 多任务缺 `PortraitUpsideDown`），修复见 `Configuration/iOS-Info.plist` 与 `Configuration/Watch-Info.plist`；用途说明如实声明只读、不写入 HealthKit。
+- macOS：Developer ID Application 通用包已启用 hardened runtime、公证（submission `f42d0688…` Accepted）并 staple，`spctl` 评估为 `accepted / Notarized Developer ID`，可直接分发；Developer ID 描述文件不允许 Sign in with Apple，含 SiWA 的 Mac App Store 包另行导出（`MyEnergy-macOS-AppStore.pkg`），尚未上传 ASC。
+- 签名流程要点：归档以 `CODE_SIGNING_ALLOWED=NO` 产出，导出前用本地 Apple Development 证书按 watch 先、iOS 后的顺序注入 `.entitlements`，再由 `exportArchive` 云端重签；仓库内新增 `apple-signed.yml` 手动工作流与 ExportOptions plist，使用 ASC API key secrets，不含任何密钥。
+
+未完成与外部依赖：外部 TestFlight 测试需 Beta App Review；App Store 正式发布需完整审核；iOS／watch 真机 HealthKit 与 WatchConnectivity 交互仍需配对的 Apple Watch 现场验收；本机 Mac 未注册为开发设备，带 SiWA 的 Development 直装构建未做。
+
+## 2026-12-28 CI runner 容量与触发方式
+
+合并 `main` 的 LocalAI 依赖后，macOS 构建需要 Metal Toolchain 组件，已在工作流加入条件安装步骤，并修复 `tls_ciphersuite_t` 在 Xcode 27.2（UInt32）与 27.3（UInt16）SDK 间的类型不兼容；本机 Xcode 27.3 完整跑通 `scripts/package-apple.sh macos`。随后 `xcode-27` self-hosted runner 离线，GitHub 托管 `macos-26` 又出现 macOS arm64 容量不足（job 无法被 runner 分配），PR 检查持续失败。为解除合入阻塞，`apple-builds.yml` 暂时改为仅 `workflow_dispatch` 手动触发（可在输入中选择 `macos-26` 或 `xcode-27`），并同步更新 README；待 self-hosted runner 恢复或托管容量稳定后再恢复自动触发。
+
